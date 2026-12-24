@@ -1,9 +1,9 @@
 # MuseGlimmer-Runner
 
 One PowerShell script that runs **Muse Glimmer 1.5 30B Uncensored** locally with
-[llama.cpp](https://github.com/ggml-org/llama.cpp) on Windows. You can use it in
+[Strata](https://github.com/Niko1221/Strata) on Windows. You can use it in
 [Claude Code](https://claude.com/claude-code), [Hermes Agent](https://github.com/NousResearch/hermes-agent),
-[OpenCode](https://github.com/anomalyco/opencode) or llama.cpp's own web chat. An 8 GB card is enough.
+[OpenCode](https://github.com/anomalyco/opencode) or Strata's own web chat. An 8 GB card is enough.
 
 The first run sets everything up, asking before each install. Later runs skip setup and go straight to the menu.
 It works like [Qwen4-Runner](https://github.com/meamdumy/Qwen4-Runner), and you can have both installed.
@@ -17,10 +17,10 @@ It works like [Qwen4-Runner](https://github.com/meamdumy/Qwen4-Runner), and you 
 
 It was tested on one PC: an RTX 5060 Ti 8 GB with 32 GB of RAM and Windows 11.
 
-Setup installs the rest for you: llama.cpp's official Windows CUDA build (about 640 MB), the Visual C++ runtime and
-Claude Code if they are missing, and the model, which goes in LM Studio's models folder. Every download from GitHub
-and Hugging Face is checked against its SHA-256. Hermes Agent and OpenCode are installed only the first time you pick
-them.
+Setup installs the rest for you: Strata's official Windows build for Muse Glimmer (about 615 MB, kept inside the runner's
+own folder), Claude Code if it is missing, and the model, which goes in LM Studio's models folder. Every download from
+GitHub and Hugging Face is checked against its SHA-256. Hermes Agent and OpenCode are installed only the first time you
+pick them.
 
 ## Install
 
@@ -40,8 +40,10 @@ If you downloaded the file from the browser instead, run `Unblock-File .\muse-gl
 
 1. **Claude Code with the Glimmer check.** The model is asked whether each command, and each file change outside the
    work folder, could harm the PC. Fixed rules always block a few things, such as reading credentials, disk and boot
-   changes, Windows system folders, registry edits and deleting whole drives.
-2. **Claude Code with `--dangerously-skip-permissions`.** It never asks you. The Glimmer check still runs.
+   changes, Windows system folders, registry edits and deleting whole drives. This mode is slow: Strata remembers one chat
+   at a time, so after each check the whole chat is read again (about 28 seconds per command in a short session).
+2. **Claude Code with `--dangerously-skip-permissions`.** It never asks you. Only the fixed rules still block things. You
+   can turn the model's check on here too, in Settings.
 3. **Claude Code that asks before commands**, with no model check.
 4. **Hermes Agent**, with its own "smart" approvals.
 5. **Hermes Agent with `--yolo`.** It never asks.
@@ -50,7 +52,7 @@ If you downloaded the file from the browser instead, run `Unblock-File .\muse-gl
 8. **Web chat** in your browser.
 
 From the command line: `-Claude`, `-SkipPermissions`, `-Manual`, `-Hermes`, `-OpenCode` (add `-SkipPermissions` to either
-for no prompts) or `-Web`. Also `-Settings`, `-Status`, `-Stop`, `-Setup` and `-Update` (newest llama.cpp).
+for no prompts) or `-Web`. Also `-Settings`, `-Status`, `-Stop`, `-Setup` and `-Update` (newest Strata).
 
 ## Settings
 
@@ -59,35 +61,39 @@ launch, and the server restarts by itself when it has to.
 
 | Group | What you can change |
 |---|---|
-| AI model | model, context size, thinking effort, temperature, top P, top K, min P, repetition penalty, longest reply, image input, drafter, context memory format, and whether to ask for the model and context each time |
-| Harness | default harness, whether to ask each time, work folder, extra options for Claude Code, Hermes and OpenCode, what to do when the harness closes |
-| Runner | port, network access, layers on the GPU, speed check, unload when idle, models folder, extra llama-server options |
+| AI model | model, context size, thinking effort, temperature, top P, top K, min P, longest reply, image input, drafter, context memory format, and whether to ask for the model and context each time |
+| Harness | default harness, whether to ask each time, what checks commands when nothing asks you, work folder, extra options for Claude Code, Hermes and OpenCode, what to do when the harness closes |
+| Runner | port, network access, context layers on the GPU, speed check, unload when idle, models folder, extra strata-glimmer options |
 
 One entry puts everything back to the defaults.
 
 ## Speed and size on an 8 GB card
 
-Measured on an RTX 5060 Ti 8 GB with a 12,000-token prompt:
+Measured on an RTX 5060 Ti 8 GB with the 7.46 GB file, the only one of the three that fits on such a card:
 
-| Model file | Context | Reads | Writes |
+| Context | Chat length | Reads | Writes |
 |---|---|---|---|
-| **7.46 GB (default)** | 64K or 128K | 1,080 tokens/s | 42 tokens/s |
-| 7.46 GB | 256K, 4 layers on the CPU | 790 | 19 |
-| 7.95 GB | 32K | 1,065 | 41 |
-| 7.95 GB | 64K, 2 layers on the CPU | 750 | 25 |
-| 7.95 GB | 128K, 4 layers on the CPU | 780 | 18 |
+| any | short | 550 to 690 tokens/s | 40 to 43 tokens/s |
+| 48K | 16,000 tokens | 690 | 32 |
+| 64K | 50,000 tokens | 360 | 18 |
+| 128K | 27,000 tokens | 660 | 21 |
 
-The script works out how many layers fit. After loading it checks the speed, and if another program is using the GPU
-memory it tries again with fewer layers.
+The whole model stays on the GPU. What is left over holds as much of the chat's memory as fits, and the rest goes to RAM,
+which is why long chats write more slowly. After loading, the script checks the speed, and if other programs are using the
+GPU memory it tries again with the chat's memory in RAM. Close games and other AI programs first: there is almost no GPU
+memory to spare.
 
-- **These files are heavily compressed.** On 24 short Python tasks, both files got 21 right at temperature 0.4, the
-  script's default. At the model's own default of 1.0 the 7.46 GB file got 14 of 24 right and the 7.95 GB file 20 of 21.
+- **This file is heavily compressed.** On 24 short Python tasks it got 22 right at temperature 0.4, the script's default.
   Check what it writes.
-- **Now and then a reply fails** with "output that does not match the expected peg-native format": the model garbled its
-  own reply format. It happened in 1 to 2 of 100 short test requests. Ask again, or start a new chat in the web page.
-- **The DFlash 2 drafter is off.** On this card it leaves less room for the model and made replies slower. Try it in
-  Settings on a bigger card.
-- **Image input is off** until you turn it on, because it needs another 3.9 GB download. Images are read on the CPU.
+- **Tool calls need help, and get it.** On its own, this file garbled about half of its tool calls in Claude Code, and
+  Strata has nothing to prevent that. The script starts Strata through a small Python file (`glimmer-serve.py`) that puts
+  in the correct first line of each call. With it, 16 of 16 test calls were right. If a later Strata version doesn't work
+  with it, the server log says so.
+- **Bigger cards** get a bigger, more exact file: 11.81 GB for 12 GB cards and 12.63 GB for 16 GB and up. Those sizes, and
+  the DFlash 2 drafter, have not been tested here.
+- **Image input is off** until you turn it on, because it needs another 2.1 GB download. Images are read on the CPU on
+  cards under 24 GB. A small test picture took 10 seconds.
+- **Thinking can't be turned off** with this model. `low` is the fastest setting.
 
 ## Please read
 
@@ -98,10 +104,12 @@ memory it tries again with fewer layers.
 - An 8 GB card can't hold this model and another one at the same time. If Basalt from Qwen4-Runner is running, the
   script offers to stop it.
 
-The model files come from [AtomicChat](https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF). This
-project isn't affiliated with AtomicChat, Meta, llama.cpp, NVIDIA, Nous Research, OpenCode or Anthropic.
+The model files come from [AtomicChat](https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF) and
+[Kujirachan](https://huggingface.co/Kujirachan/Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-GGUF), and the image reader
+and drafter from [ISTA-DASLab](https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF). This project isn't
+affiliated with them or with Strata, Meta, NVIDIA, Nous Research, OpenCode or Anthropic.
 
 ## License
 
-[MIT](LICENSE). The license covers this script only. llama.cpp, the model and the other software that setup downloads
+[MIT](LICENSE). The license covers this script only. Strata (also MIT), the model and the other software that setup downloads
 each come with their own licenses.

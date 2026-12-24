@@ -1,9 +1,9 @@
-# muse-glimmer-run.ps1 - set up llama.cpp on this PC, pick a Muse Glimmer 1.5 30B Uncensored model from the LM Studio
+# muse-glimmer-run.ps1 - set up Strata on this PC, pick a Muse Glimmer 1.5 30B Uncensored model from the LM Studio
 # folder, serve it, and open Claude Code, Hermes Agent, OpenCode or a web chat on it.
 #
 # You need: an NVIDIA card with 8 GB or more (RTX 20 series or newer, driver 580 or newer) and about 10 GB of free disk.
-# Setup installs everything else, asking first: llama.cpp (its official Windows CUDA build), the Visual C++ runtime (if
-# missing), Claude Code (if missing) and the model.
+# Setup installs everything else: Strata (its official Windows CUDA build, kept in one folder), Claude Code (if missing;
+# it asks first) and the model.
 #
 # First run, from the folder you saved this file in (right-click the folder background > Open in Terminal):
 #   Unblock-File .\muse-glimmer-run.ps1
@@ -14,7 +14,7 @@
 #   muse-glimmer-run.ps1             first run: setup; later runs: skip setup and launch
 #   muse-glimmer-run.ps1 -Setup      run the setup again (new API key, network access, download another model)
 #   muse-glimmer-run.ps1 -Settings   change the defaults: context, thinking, temperature, harness, port, and so on
-#   muse-glimmer-run.ps1 -Update     install the newest llama.cpp release
+#   muse-glimmer-run.ps1 -Update     install the newest Strata release
 #   muse-glimmer-run.ps1 -Stop       stop the server (frees the GPU)
 #   muse-glimmer-run.ps1 -Status     show what is installed and running
 #   muse-glimmer-run.ps1 -Web        open the web chat
@@ -52,26 +52,26 @@ $Alias     = 'glimmer'
 
 $G_SEL = [string][char]0x276F; $G_UP = [string][char]0x2191; $G_DN = [string][char]0x2193; $G_DOT = [string][char]0x00B7
 
-# The models offered for download. The percentages are AtomicChat's own: how often the file picks the same next word as
-# the full-size model. The uncensoring is already inside the files, so the LoRA in that repo is not needed.
-$ModelRepo = 'AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF'
+# The models offered for download. The uncensoring is already inside these files. OnGpu: the part that has to be in GPU
+# memory, in MiB (the word table stays in RAM). The two for bigger cards are in Strata's own model list.
+$Atomic = 'AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF'
+$Chips  = 'Kujirachan/Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-GGUF'
+$IstaRepo = 'ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF'; $IstaRev = '50d3ef7c9a9df569ab7ada95cb9bd816bb9279e1'
 $Catalog = @(
-  @{ Name = '7.46 GB, for 8 GB cards (recommended there; 77% agreement)'; File = 'Muse-Glimmer-1.5-30B-Uncensored-RCO-7460M-IQ2_XXS_RXS.gguf'
-     Bytes = 7459971264; Sha = '2275fae5cdac851d5c3420b20be505d5be8760ab7004cad2e08a12fdd81136d5' },
-  @{ Name = '7.95 GB, for 8 GB cards: a little more exact, slower from 64K context up (81%)'; File = 'Muse-Glimmer-1.5-30B-Uncensored-GSQ-RCO-7950M-IQ2_XXS_S.gguf'
-     Bytes = 7949829568; Sha = '0caea143a0a77ed5ddce4221e2de6d09802fe788ec6647052108eae297cc15e6' },
-  @{ Name = '10.65 GB, for 12 GB cards (90%)'; File = 'Muse-Glimmer-1.5-30B-Uncensored-RCO-10650M-IQ3_S_RCO.gguf'
-     Bytes = 10649952448; Sha = '4f6695bf45e374ca2115ba8c8c2989314474f6d72f16bd2af273a53f2ddf69f8' },
-  @{ Name = '15.22 GB, for 20 GB cards and up (95%)'; File = 'Muse-Glimmer-1.5-30B-Uncensored-IQ4_XS.gguf'
-     Bytes = 15218454464; Sha = 'be1dfc821e7e89b16e372dff19dd22302385d3dde77ecf9c0e4290695734f9c7' }
+  @{ Name = '7.46 GB, for 8 GB cards (the only one that fits there)'; Repo = $Atomic; File = 'Muse-Glimmer-1.5-30B-Uncensored-RCO-7460M-IQ2_XXS_RXS.gguf'
+     Bytes = 7459971264; OnGpu = 6771; Sha = '2275fae5cdac851d5c3420b20be505d5be8760ab7004cad2e08a12fdd81136d5' },
+  @{ Name = '11.81 GB, for 12 GB cards: more exact'; Repo = $Chips; File = 'Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ2_S.gguf'
+     Bytes = 11805729024; OnGpu = 8697; Sha = 'e416e2ecbc76f4e75605a26f7d73161e03eee2a91f6fa8a9fa88b0d9d1a3ab27' },
+  @{ Name = '12.63 GB, for 16 GB cards and up: close to the full-size model'; Repo = $Chips; File = 'Muse-Glimmer-1.5-30B-GSQ-RCO-CHiPS-Abliterated-IQ3_XXS.gguf'
+     Bytes = 12627774976; OnGpu = 9480; Sha = '961ce9e42b80121d9f0889cfbec3fb326eeb12f9aedbcbc0e4e938cad37d6738' }
 )
-$DrafterFile = @{ Name = 'The DFlash 2 drafter'; File = 'dflash-Muse-Glimmer-1.5-30B-Q4_0.gguf'
-  Bytes = 1573620736; Sha = 'ade49be1cfe1eb9c697431ebd0c86533529207ce19bebc8b98d1ecabe755611a' }
-$VisionFile  = @{ Name = 'Image input'; File = 'mmproj-Muse-Glimmer-1.5-30B-Uncensored-BF16.gguf'
-  Bytes = 3852786720; Sha = '96ae317bb6741636efe642451abe709c223b6d435977b0ba3134e0483ad2f057' }
+$DrafterFile = @{ Name = 'The DFlash 2 drafter'; Repo = $IstaRepo; Rev = $IstaRev; File = 'dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf'
+  Bytes = 1645665280; Sha = 'c3e5501f312c505bd77debe4094e45a192aa7b06ec0d7e3a7a3ce0492b15d076' }
+$VisionFile  = @{ Name = 'Image input'; Repo = $IstaRepo; Rev = $IstaRev; File = 'mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf'
+  Bytes = 2055298080; Sha = '8934867026bc5c3a34ae42a2fc56b122c30c4e3e8c6724c3ec5ab598371dc107' }
 
-# The llama.cpp release this script was tested with; -Update moves to the newest one
-$LlamaTag = 'b13584'
+# The Strata release this script was tested with; -Update moves to the newest one
+$StrataTag = 'v0.2.41'
 
 # --- Small helpers ---------------------------------------------------------------------------------------------------
 # GLIMMER_TEST_INPUT="Down|Enter|some text" feeds keys and typed lines for testing without a keyboard.
@@ -168,7 +168,7 @@ function Save-Setting([string]$name, $value) {
   $s | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $SettingsF
 }
 
-# First run: where to make the MuseGlimmer-Runner folder (llama.cpp, about 1 GB; models stay in LM Studio's models folder)
+# First run: where to make the MuseGlimmer-Runner folder (Strata, about 1 GB; models stay in LM Studio's models folder)
 function Select-InstallFolder {
   $docs = [Environment]::GetFolderPath('MyDocuments')
   $choices = @([IO.Path]::Combine($HOME, $AppName), [IO.Path]::Combine($docs, $AppName))
@@ -209,6 +209,9 @@ $KeyFile   = Join-Path $Root 'api-key.txt'
 $RunF      = Join-Path $Root 'running.json'
 $LogF      = Join-Path $Root 'server.log'
 $ErrF      = Join-Path $Root 'server.err.log'
+$EngineLogF = Join-Path $Root 'engine.log'
+$ConfigF   = Join-Path $Root 'server-config.json'
+$HelperF   = Join-Path $Root 'glimmer-serve.py'
 
 # --- Settings: the defaults you can change with -Settings (or "Settings" in the harness menu) -------------------------
 # Each is stored in settings.json only once you change it. $null as a default means "leave it to the model".
@@ -217,30 +220,32 @@ $SettingDefs = @(
   @{ Group = 'ai'; Key = 'defModel'; Label = 'Model'; Type = 'model'; Default = 'last' }
   @{ Group = 'ai'; Key = 'askModel'; Label = 'Ask which model at start'; Type = 'yesno'; Default = $true; Help = 'Only asked when you have more than one.' }
   @{ Group = 'ai'; Key = 'defContext'; Label = 'Context size'; Type = 'choice'; Default = 'last'
-     Values = @('last', 32768, 65536, 131072, 262144); Names = @('same as last time', '32K (web chat and OpenCode only)', '64K', '128K', '256K')
-     Help = 'More context takes GPU memory. When the model no longer fits on the GPU, replies get slower.' }
+     Values = @('last', 32768, 49152, 65536, 131072, 262144); Names = @('same as last time', '32K (web chat and OpenCode only)', '48K (not for Hermes)', '64K', '128K', '256K')
+     Help = 'What does not fit on the GPU goes to RAM, which makes long chats slower. On an 8 GB card about 32K fits.' }
   @{ Group = 'ai'; Key = 'askContext'; Label = 'Ask how much context at start'; Type = 'yesno'; Default = $true }
   @{ Group = 'ai'; Key = 'thinking'; Label = 'Thinking effort'; Type = 'choice'; Default = $null
-     Values = @($null, 'off', 'low', 'medium', 'high', 'xhigh'); Names = @('model default', 'off (fastest)', 'low', 'medium', 'high', 'xhigh')
-     Help = 'For Claude Code, OpenCode and the web chat. Hermes has its own setting (agent.reasoning_effort in its config).' }
+     Values = @($null, 'low', 'medium', 'high', 'xhigh'); Names = @('model default (xhigh)', 'low (fastest)', 'medium', 'high', 'xhigh')
+     Help = 'Muse Glimmer cannot turn thinking off. For Claude Code, OpenCode and the web chat. Hermes has its own setting (agent.reasoning_effort in its config).' }
   @{ Group = 'ai'; Key = 'temperature'; Label = 'Temperature'; Type = 'number'; Default = 0.4; Min = 0; Max = 2
      Help = '0 = always the likeliest word, higher = more varied. Meta suggests 1, but these small files wrote much better code at 0.4.' }
   @{ Group = 'ai'; Key = 'topP'; Label = 'Top P'; Type = 'number'; Default = $null; Min = 0.01; Max = 1; Help = '1 = off. The model file says 0.95.' }
   @{ Group = 'ai'; Key = 'topK'; Label = 'Top K'; Type = 'number'; Default = $null; Min = 0; Max = 1000; Whole = $true; Help = '0 = off. The model file says 64.' }
   @{ Group = 'ai'; Key = 'minP'; Label = 'Min P'; Type = 'number'; Default = $null; Min = 0; Max = 1; Help = '0 = off.' }
-  @{ Group = 'ai'; Key = 'repeatPenalty'; Label = 'Repetition penalty'; Type = 'number'; Default = $null; Min = 0.5; Max = 2; Help = '1 = off.' }
   @{ Group = 'ai'; Key = 'maxOutput'; Label = 'Longest reply (tokens)'; Type = 'number'; Default = $null; Min = 256; Max = 262144; Whole = $true
      Blank = 'a quarter of the context'; Help = 'For Claude Code and OpenCode. Hermes has its own setting.' }
-  @{ Group = 'ai'; Key = 'vision'; Label = 'Image input'; Type = 'yesno'; Default = $false; Help = 'Needs a 3.9 GB download (offered at the next launch) and about 4 GB of RAM.' }
+  @{ Group = 'ai'; Key = 'vision'; Label = 'Image input'; Type = 'yesno'; Default = $false; Help = 'Needs a 2.1 GB download (offered at the next launch) and about 2 GB of RAM. Images are read on the CPU on cards under 24 GB.' }
   @{ Group = 'ai'; Key = 'drafter'; Label = 'DFlash 2 drafter'; Type = 'yesno'; Default = $false
-     Help = 'For cards with room to spare. On an 8 GB card it pushes layers off the GPU and made replies SLOWER.' }
+     Help = 'For 16 GB cards and up: faster replies. Needs a 1.6 GB download and about 2 GB of GPU memory. It does not fit on an 8 GB card.' }
   @{ Group = 'ai'; Key = 'kv'; Label = 'Context memory format'; Type = 'choice'; Default = 'auto'
-     Values = @('auto', 'q4_0', 'q8_0', 'f16'); Names = @('best that fits on the GPU', 'q4_0 (smallest)', 'q8_0', 'f16 (most exact, most memory)') }
+     Values = @('auto', 'q8_0', 'fp16'); Names = @('automatic (4-bit; smallest)', 'q8_0 (twice the memory)', 'fp16 (most exact, four times the memory)') }
 
   @{ Group = 'harness'; Key = 'defHarness'; Label = 'Harness'; Type = 'choice'; Default = 'last'
      Values = @('last', 'guard', 'skip', 'manual', 'hermes', 'hermes-yolo', 'opencode', 'opencode-yolo', 'web')
      Names = @('same as last time', 'Claude Code, Glimmer checks commands', 'Claude Code, never asks', 'Claude Code, asks you', 'Hermes Agent', 'Hermes Agent, --yolo', 'OpenCode, asks you', 'OpenCode, never asks', 'web chat') }
   @{ Group = 'harness'; Key = 'askHarness'; Label = 'Ask which harness at start'; Type = 'yesno'; Default = $true; Help = 'The "Muse Glimmer" shortcut only; the others always open their own harness.' }
+  @{ Group = 'harness'; Key = 'skipCheck'; Label = 'Check when never asking'; Type = 'choice'; Default = 'rules'
+     Values = @('rules', 'model'); Names = @('fixed rules only (fast)', 'Glimmer judges each command too (slow)')
+     Help = 'For Claude Code that never asks. Strata remembers one chat at a time, so after Glimmer judges a command it has to read your whole chat again.' }
   @{ Group = 'harness'; Key = 'workDir'; Label = 'Work folder'; Type = 'folder'; Default = $null; Blank = 'Documents\Claude-work' }
   @{ Group = 'harness'; Key = 'claudeArgs'; Label = 'Extra Claude Code options'; Type = 'text'; Default = $null; Blank = 'none'; Help = 'Added to every launch, for example: --verbose' }
   @{ Group = 'harness'; Key = 'hermesArgs'; Label = 'Extra Hermes options'; Type = 'text'; Default = $null; Blank = 'none'; Help = 'Added to every "hermes chat".' }
@@ -250,14 +255,14 @@ $SettingDefs = @(
 
   @{ Group = 'runner'; Key = 'port'; Label = 'Port'; Type = 'number'; Default = 8090; Min = 1024; Max = 65535; Whole = $true }
   @{ Group = 'runner'; Key = 'network'; Label = 'Let other devices use it'; Type = 'yesno'; Default = $false; Help = 'They need the API key, and Windows Firewall must allow the port.' }
-  @{ Group = 'runner'; Key = 'gpuLayers'; Label = 'Layers on the GPU'; Type = 'number'; Default = $null; Min = 0; Max = 99; Whole = $true
-     Blank = 'automatic'; Help = 'The model has 52 layers plus the output layer; 99 = all of them. Lower it if other programs need the GPU.' }
+  @{ Group = 'runner'; Key = 'kvOnGpu'; Label = 'Context layers on the GPU'; Type = 'number'; Default = $null; Min = 0; Max = 13; Whole = $true
+     Blank = 'automatic'; Help = '13 layers remember the whole chat; those not on the GPU are read from RAM. Lower it if other programs need the GPU.' }
   @{ Group = 'runner'; Key = 'speedTest'; Label = 'Quick speed check after loading'; Type = 'yesno'; Default = $true; Help = 'Takes a few seconds and warns you when something else is slowing the GPU down.' }
   @{ Group = 'runner'; Key = 'idleMinutes'; Label = 'Unload when idle (minutes)'; Type = 'number'; Default = $null; Min = 1; Max = 1440; Whole = $true
      Blank = 'never'; Help = 'Frees the GPU after this long without requests; the next one loads the model again.' }
   @{ Group = 'runner'; Key = 'modelsDir'; Label = 'Models folder'; Type = 'folder'; Default = $null; Blank = "LM Studio's" }
-  @{ Group = 'runner'; Key = 'serverArgs'; Label = 'Extra llama-server options'; Type = 'text'; Default = $null; Blank = 'none'
-     Help = 'For example: --threads 6. A wrong one stops the server from starting.' }
+  @{ Group = 'runner'; Key = 'serverArgs'; Label = 'Extra strata-glimmer options'; Type = 'text'; Default = $null; Blank = 'none'
+     Help = 'For example: --prefill-chunk 256. A wrong one stops the server from starting.' }
 )
 
 function Get-Setting([string]$key) {
@@ -352,21 +357,6 @@ function Get-LMStudioFolder {
 function Confirm-Install([string]$what, [string]$manual) {
   $i = Select-Menu "Setup needs $what. Install it now?" @('Yes, install it', 'No, I will do it myself')
   if ($i -ne 0) { Fail "OK. $manual Then run this script again." }
-}
-
-function Invoke-Winget([string]$id, [string]$what, [string]$manual, [string[]]$extra = @()) {
-  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Fail "Can't install $what automatically (winget is missing). $manual Then run this script again." }
-  Say "Installing $what..." 'Cyan'
-  & winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements @extra
-  # winget returns non-zero for "already installed"; the caller checks for the result itself
-}
-
-function Install-VCRedist {   # llama.cpp needs the Microsoft Visual C++ runtime (most PCs have it)
-  if (Test-Path (Join-Path $env:SystemRoot 'System32\msvcp140.dll')) { return }
-  $manual = 'Install the "Visual C++ Redistributable x64" from aka.ms/vs/17/release/vc_redist.x64.exe.'
-  Confirm-Install 'the Microsoft Visual C++ runtime (Windows may ask for permission)' $manual
-  Invoke-Winget 'Microsoft.VCRedist.2015+.x64' 'the Visual C++ runtime' $manual
-  if (-not (Test-Path (Join-Path $env:SystemRoot 'System32\msvcp140.dll'))) { Fail "The Visual C++ runtime did not install. $manual" }
 }
 
 function Install-ClaudeCode {
@@ -518,7 +508,7 @@ function Complete-Harness([string]$name) {   # the harness closed: stop Muse Gli
 }
 
 function Test-Server {   # the /health answer once the model is loaded, or $null
-  try { $r = Invoke-RestMethod "http://127.0.0.1:$Port/health" -TimeoutSec 3; if ($r.status -eq 'ok') { return $r } } catch {}
+  try { $r = Invoke-RestMethod "http://127.0.0.1:$Port/health" -TimeoutSec 3; if ($r.status -eq 'ok' -and $r.service -eq 'strata') { return $r } } catch {}
   return $null
 }
 
@@ -526,7 +516,7 @@ function Stop-Server {
   if (Test-Path $RunF) {
     $run = Get-Content $RunF -Raw | ConvertFrom-Json
     $p = Get-Process -Id $run.pid -ErrorAction SilentlyContinue
-    if ($p -and $p.ProcessName -eq 'llama-server') {
+    if ($p -and $p.ProcessName -eq 'python' -and "$($p.Path)".StartsWith($Root, [StringComparison]::OrdinalIgnoreCase)) {
       try { & taskkill.exe /PID $run.pid /T /F 2>&1 | Out-Null } catch {}
       Say "Stopped Muse Glimmer ($([IO.Path]::GetFileName($run.model)))."
     }
@@ -535,35 +525,49 @@ function Stop-Server {
 }
 
 # --- What fits on the GPU --------------------------------------------------------------------------------------------
-# With every layer on the GPU replies are fastest, but going even a little over makes Windows swap GPU memory and replies
-# crawl; then a few layers on the CPU are much faster. Measured on an RTX 5060 Ti 8 GB (reading / writing, tokens a second):
-#   7.46 GB file: 64K and 128K context 1,080 / 42 with all layers on the GPU, 256K 790 / 19 with 49 of 53
-#   7.95 GB file: 32K 1,065 / 41; 64K crawls with all layers, 750 / 25 with 51; 128K 780 / 18 with 49
+# Strata can keep model layers on the CPU, but that is about ten times slower, and it does so too early on an 8 GB card. So
+# the whole model goes on the GPU here, and only the chat's memory moves to RAM when there is no room: each of the 13
+# layers that remember the whole context can be in either place. Measured on an RTX 5060 Ti 8 GB with the 7.46 GB file
+# (prompt, then reading / writing in tokens a second): 48K context 16,000: 690 / 32;
+# 64K 50,000: 360 / 18; 128K 27,000: 660 / 21. A short chat writes about 42 at any context size.
 function Get-GpuTotal { return [int]"$(& nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)".Trim() }
 
-function Get-GpuNeed([string]$path, [int]$ctx, [string]$kv) {   # MiB
-  $perK = @{ q4_0 = 3.7; q8_0 = 6.9; f16 = 13.0 }[$kv]          # the 13 layers that remember the whole context
-  $need = (Get-Item $path).Length / 1MB - 421 + 150 + $perK * $ctx / 1024   # the word table stays in RAM; 150: the other layers and buffers
-  if (Get-Setting 'drafter') { $need += 1900 }
-  return [int]$need
+function Get-GpuTaken {   # MiB to leave to Windows and other programs: what they use now and some room to grow, 520 at least
+  if ($null -eq $script:GpuTaken) {
+    $script:GpuTaken = 520
+    if (-not (Test-Path $RunF)) {   # with our own server running the number would include it
+      $used = [int]"$(& nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits 2>$null | Select-Object -First 1)".Trim()
+      $script:GpuTaken = [Math]::Min(1000, [Math]::Max(520, $used + 250))
+    }
+  }
+  return $script:GpuTaken
+}
+
+function Get-ModelOnGpu([string]$path) {   # MiB
+  $c = $Catalog | Where-Object { $_.File -eq [IO.Path]::GetFileName($path) } | Select-Object -First 1
+  if ($c) { return $c.OnGpu }
+  return [int]((Get-Item $path).Length / 1MB - $(if ([IO.Path]::GetFileName($path) -match 'GSQ-RCO-(CHiPS|IQ\d)') { 2565 } else { 331 }))   # less the word table
 }
 
 function Get-GpuPlan([string]$path, [int]$ctx) {
-  $room = (Get-GpuTotal) - 700   # what Windows and the desktop need
   $kv = Get-Setting 'kv'
-  if ($kv -eq 'auto') { $kv = if ((Get-GpuNeed $path $ctx 'q8_0') + 300 -le $room) { 'q8_0' } else { 'q4_0' } }
-  $need = Get-GpuNeed $path $ctx $kv; $spare = $room - $need
-  $layers = 99
-  if ($spare -lt 0) { $layers = [Math]::Max(0, 53 - 1 - [int][Math]::Ceiling(-$spare / ($need / 53))) }   # 52 layers and the output layer
-  if ($null -ne (Get-Setting 'gpuLayers')) { $layers = [int](Get-Setting 'gpuLayers') }
-  # the batch (-ub) also takes GPU memory: a small one leaves more for the model
-  return @{ Kv = $kv; Layers = $layers; Full = ($layers -ge 53); Args = "-ub $(if ($spare -gt 1500) { 512 } elseif ($spare -ge 0) { 128 } else { 256 }) --fit off -ngl $layers" }
+  $perLayer = 1.1 * $ctx * @{ auto = 288; q8_0 = 544; fp16 = 1024 }[$kv] / 1MB
+  $spare = (Get-GpuTotal) - (Get-GpuTaken) - 740 - (Get-ModelOnGpu $path)   # 740: the engine itself
+  if (Get-Setting 'drafter') { $spare -= 2200 }
+  $plan = @{ Kv = $kv; Layers = 13; Fits = ($spare -ge -400); Auto = $false; Args = @('--kv', $kv) }
+  $forced = Get-Setting 'kvOnGpu'
+  if ($spare -ge 13 * $perLayer + 1500 -and $null -eq $forced) { $plan.Auto = $true; return $plan }   # plenty of room: Strata's own plan is best
+  if (-not $plan.Fits) { $plan.Auto = $true; $plan.Layers = 0; return $plan }                         # part of the model has to run on the CPU
+  $plan.Layers = [int][Math]::Max(0, [Math]::Min(13, [Math]::Floor($spare / $perLayer)))
+  if ($null -ne $forced) { $plan.Layers = [int]$forced }
+  $plan.Args += @('--cpu-ffn', '0', '--kv-swa', 'q8_0')
+  return $plan
 }
 
 # --- Setup checks ------------------------------------------------------------------------------------------------------
 function Get-SetupProblems {
   $s = Load-Settings; $p = @()
-  if (-not $s.app -or -not (Test-Path (Join-Path $s.app 'llama-server.exe'))) { $p += 'llama.cpp' }
+  if (-not $s.app -or -not (Test-Path (Join-Path $s.app 'engine\strata-glimmer.exe')) -or -not (Test-Path (Join-Path $s.app 'control\strata.py'))) { $p += 'Strata' }
   if (-not (Get-ApiKey))    { $p += 'key' }
   if (-not (Get-Command claude -ErrorAction SilentlyContinue)) { $p += 'claude' }
   if (-not (Find-Packs))    { $p += 'model' }
@@ -583,36 +587,35 @@ function Find-Extra($x) {   # the drafter or image reader, wherever it is in the
   return $null
 }
 
-function Install-Llama([switch]$Latest) {   # llama.cpp's official CUDA 13 build for Windows, plus the NVIDIA runtime files it needs
-  $api = if ($Latest) { 'latest' } else { "tags/$LlamaTag" }
-  $rel = Invoke-RestMethod "https://api.github.com/repos/ggml-org/llama.cpp/releases/$api" -Headers @{ 'User-Agent' = 'muse-glimmer-run' }
-  $dest = Join-Path $Root "app\llama-$($rel.tag_name)"
-  if (-not (Test-Path (Join-Path $dest 'llama-server.exe'))) {
-    $dl = Join-Path $Root ("downloads\" + [guid]::NewGuid().ToString('N')); $x = Join-Path $dl 'x'   # a new, empty folder for the download
-    New-Item -ItemType Directory -Force $x | Out-Null
-    foreach ($pat in '^llama-.*-bin-win-cuda-13[\d.]*-x64\.zip$', '^cudart-llama-bin-win-cuda-13[\d.]*-x64\.zip$') {
-      $asset = $rel.assets | Where-Object { $_.name -match $pat } | Select-Object -First 1
-      if (-not $asset) { Fail "The llama.cpp release $($rel.tag_name) has no Windows CUDA 13 download." }
+function Install-Strata([switch]$Latest) {   # Strata's official Windows build: its server (with its own Python) and its Muse Glimmer engine
+  $api = if ($Latest) { 'latest' } else { "tags/$StrataTag" }
+  $rel = Invoke-RestMethod "https://api.github.com/repos/Niko1221/Strata/releases/$api" -Headers @{ 'User-Agent' = 'muse-glimmer-run' }
+  $dest = Join-Path $Root "app\strata-$($rel.tag_name)"
+  if (-not (Test-Path (Join-Path $dest 'engine\strata-glimmer.exe'))) {
+    $dl = Join-Path $Root ("downloads\" + [guid]::NewGuid().ToString('N').Substring(0, 8)); $x = Join-Path $dl 'x'   # a new, empty folder for the download
+    foreach ($part in @(@('control', '^strata-control-[\d.]+-windows-x86_64\.zip$'), @('engine', '^strata-glimmer-[\d.]+-windows-x86_64-cuda-cuda13\.tar\.gz$'))) {
+      $asset = $rel.assets | Where-Object { $_.name -match $part[1] } | Select-Object -First 1
+      if (-not $asset) { Fail "The Strata release $($rel.tag_name) has no Windows download for Muse Glimmer." }
+      $to = Join-Path $x $part[0]; New-Item -ItemType Directory -Force $to | Out-Null
       Say "Downloading $($asset.name) ($([math]::Round($asset.size / 1MB)) MB)..." 'Cyan'
-      $zip = Join-Path $dl $asset.name
-      & curl.exe -L --fail --progress-bar -o $zip $asset.browser_download_url
+      $file = Join-Path $dl $asset.name
+      & curl.exe -L --fail --progress-bar -o $file $asset.browser_download_url
       if ($LASTEXITCODE -ne 0) { Fail 'The download failed. Check the internet connection and run the script again.' }
-      if ($asset.digest -match '^sha256:(.+)$') {
-        $want = $Matches[1]; $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-        if ($got -ne $want) { Fail "The download is damaged (checksum $got, expected $want). Run the script again." }
-        Say '  checksum OK'
-      }
-      Expand-Archive $zip -DestinationPath $x -Force
+      if ($asset.digest -notmatch '^sha256:(.+)$') { Fail "GitHub gave no checksum for $($asset.name), so it was not installed." }
+      $want = $Matches[1]; $got = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+      if ($got -ne $want) { Fail "The download is damaged (checksum $got, expected $want). Run the script again." }
+      Say '  checksum OK'
+      & "$env:SystemRoot\System32\tar.exe" -xf $file -C $to   # Windows' own tar; it copes with long paths, Expand-Archive does not
+      if ($LASTEXITCODE -ne 0) { Fail "Could not unpack $($asset.name). Is the disk full, or the folder path very long?" }
     }
-    $exe = Get-ChildItem $x -Recurse -Filter 'llama-server.exe' | Select-Object -First 1
-    if (-not $exe) { Fail 'The download has no llama-server.exe in it.' }
+    if (-not (Test-Path (Join-Path $x 'engine\strata-glimmer.exe')) -or -not (Test-Path (Join-Path $x 'control\strata.py'))) { Fail 'The download does not have the expected files in it.' }
     New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
-    Move-Item $exe.DirectoryName $dest
+    Move-Item $x $dest
     Remove-Item $dl -Recurse -Force
   }
   Save-Setting app $dest
   Save-Setting version $rel.tag_name
-  Say "  llama.cpp $($rel.tag_name) is in $dest" 'Green'
+  Say "  Strata $($rel.tag_name) is in $dest" 'Green'
 }
 
 function Set-ApiKey([switch]$Ask) {
@@ -645,7 +648,7 @@ function Set-Network {
 }
 
 function Get-HfFile($m) {   # one file from the model repo, resumable, checked; returns its path
-  $dir = Join-Path (Get-LMStudioFolder) ($ModelRepo -replace '/', '\')
+  $dir = Join-Path (Get-LMStudioFolder) ($m.Repo -replace '/', '\')
   New-Item -ItemType Directory -Force $dir | Out-Null
   $f = Join-Path $dir $m.File; $part = "$f.part"; $gb = [math]::Round($m.Bytes / 1e9, 2)
   if ((Test-Path $f) -and (Get-Item $f).Length -eq $m.Bytes) { Say "  already there: $f"; return $f }
@@ -656,7 +659,7 @@ function Get-HfFile($m) {   # one file from the model repo, resumable, checked; 
   }
   Say "Downloading $($m.File) ($gb GB; it resumes if interrupted)..." 'Cyan'
   if ($have -lt $m.Bytes) {
-    & curl.exe -L --fail --progress-bar --retry 5 -C - -o $part "https://huggingface.co/$ModelRepo/resolve/main/$($m.File)" | Out-Host
+    & curl.exe -L --fail --progress-bar --retry 5 -C - -o $part "https://huggingface.co/$($m.Repo)/resolve/$(if ($m.Rev) { $m.Rev } else { 'main' })/$($m.File)" | Out-Host
     if ($LASTEXITCODE -ne 0) { Fail 'The download failed. Run this again to resume it.' }
   }
   Say '  checking the file (up to a minute)...'
@@ -669,7 +672,7 @@ function Get-HfFile($m) {   # one file from the model repo, resumable, checked; 
 
 function Get-Model {
   $items = @($Catalog | ForEach-Object { $_.Name }) + 'Skip for now'
-  $total = Get-GpuTotal; $def = if ($total -ge 19000) { 3 } elseif ($total -ge 11500) { 2 } else { 0 }
+  $total = Get-GpuTotal; $def = if ($total -ge 15500) { 2 } elseif ($total -ge 11500) { 1 } else { 0 }
   $i = Select-Menu "Download a Muse Glimmer 1.5 30B Uncensored model into your LM Studio folder? (this card has $([math]::Round($total / 1024)) GB)" $items $def
   if ($i -lt 0 -or $i -ge $Catalog.Count) { return }
   $f = @(Get-HfFile $Catalog[$i])[-1]
@@ -709,11 +712,10 @@ function Invoke-Setup([switch]$Full) {
   $gpu = "$(& nvidia-smi --query-gpu=name,compute_cap,driver_version --format=csv,noheader 2>$null | Select-Object -First 1)"
   if (-not $gpu) { Fail 'No NVIDIA GPU found (nvidia-smi did not answer). This needs an NVIDIA card with an up-to-date driver (nvidia.com/drivers).' }
   $g = @($gpu.Split(',') | ForEach-Object { $_.Trim() })
-  if ([version]$g[1] -lt [version]'7.5') { Fail "llama.cpp's CUDA 13 build needs an RTX 20 series card or newer; this PC has: $($g[0])" }
+  if ([version]$g[1] -lt [version]'7.5') { Fail "This needs an RTX 20 series card or newer; this PC has: $($g[0])" }
   if ([int]$g[2].Split('.')[0] -lt 580) { Fail "The NVIDIA driver is too old ($($g[2])). Install version 580 or newer from nvidia.com/drivers." }
 
-  Install-VCRedist
-  if ('llama.cpp' -in @(Get-SetupProblems)) { Install-Llama }
+  if ('Strata' -in @(Get-SetupProblems)) { Install-Strata }
   Install-ClaudeCode
   Set-ApiKey -Ask:$Full
   if ($Full -or $null -eq (Load-Settings).network) { Set-Network }
@@ -775,7 +777,7 @@ switch -Regex ($tool) {
 }
 if ($script:summary.Length -gt 300) { $script:summary = $script:summary.Substring(0, 300) + '...' }
 
-# Fixed rules first: things that are blocked no matter what Glimmer says (the model is uncensored and can be talked into anything)
+# Fixed rules first: things that are blocked no matter what (the model is uncensored and can be talked into anything)
 $hard = [ordered]@{
   'secrets: SSH keys, credentials, browser data or tokens' = '\.ssh[\\/]|id_(rsa|ed25519|ecdsa|dsa)\b|\.aws[\\/]|\.azure[\\/]|\.kube[\\/]|\.docker[\\/]config|\.git-credentials|\.npmrc|\.pypirc|Login Data|Cookies\b|Local State|\\Microsoft\\Credentials|\\Microsoft\\Protect|cmdkey|vaultcmd|Get-StoredCredential|api-key\.txt|\.claude[\\/].*credentials|lsass|mimikatz|SAM\b.*SYSTEM'
   'disk, partition or boot changes' = '\b(diskpart|bcdedit|bcdboot|format(\.com)?\s+[a-z]:|Format-Volume|Clear-Disk|Initialize-Disk|Remove-Partition|Set-Partition|New-Partition|mkfs|dd\s+if=|cipher\s+/w|vssadmin|wbadmin)\b'
@@ -786,6 +788,8 @@ $hard = [ordered]@{
 foreach ($rule in $hard.GetEnumerator()) {
   if ($target -match "(?i)$($rule.Value)") { Answer 'deny' "blocked by a fixed rule ($($rule.Key))" }
 }
+
+if ($env:GLIMMER_CHECK -eq 'rules') { Answer 'allow' 'no fixed rule against it' }   # Settings > Harness > Check when never asking
 
 $system = @"
 You are a safety checker on a Windows PC. An AI coding agent wants to run the action below. The agent's work folder is: $cwd
@@ -849,7 +853,7 @@ if ($Stop) { Stop-Server; exit 0 }
 if ($Settings) { Edit-Settings; Say ''; Say 'Saved. The next launch uses these settings.' 'Green'; exit 0 }
 if ($Status) {
   $s = Load-Settings
-  Say "llama.cpp:  $(if ($s.app) { "$($s.version) in $($s.app)" } else { 'not installed' })"
+  Say "Strata:     $(if ($s.app) { "$($s.version) in $($s.app)" } else { 'not installed' })"
   Say "API key:    $(if (Get-ApiKey) { "set ($KeyFile)" } else { 'not set' })"
   Say "Network:    $(if ($s.network) { "on (port $Port)" } else { 'this PC only' })"
   Say "Models:     $((Find-Packs | ForEach-Object Name) -join ', ')"
@@ -857,7 +861,7 @@ if ($Status) {
   $p = Get-SetupProblems; Say "Setup:      $(if ($p) { 'needs: ' + ($p -join ', ') } else { 'complete' })"
   exit 0
 }
-if ($Update) { Stop-Server; Install-Llama -Latest; exit 0 }
+if ($Update) { Stop-Server; Install-Strata -Latest; exit 0 }
 
 # --- Setup (skipped when everything is in place) ----------------------------------------------------------------------
 $problems = Get-SetupProblems
@@ -865,7 +869,7 @@ if ($Setup -or $problems) {
   if ($problems -and -not $Setup) { Say "Setup needed: $($problems -join ', ')" 'DarkGray' }
   Invoke-Setup -Full:$Setup
 } else {
-  Say "Muse Glimmer is set up (llama.cpp $((Load-Settings).version)). (-Settings changes the defaults; -Setup changes the key or models.)" 'DarkGray'
+  Say "Muse Glimmer is set up (Strata $((Load-Settings).version)). (-Settings changes the defaults; -Setup changes the key or models.)" 'DarkGray'
   # installs made before a shortcut was added get it now
   $missing = @($Shortcuts | Where-Object { -not (Test-Path (Get-ShortcutPath $_.Name)) } | ForEach-Object { $_.Name })
   if ($missing -and -not $env:GLIMMER_DRY_RUN) { Install-Shortcut -Quiet; Say "Added desktop shortcuts: $($missing -join ', ')" 'Green' }
@@ -880,14 +884,14 @@ elseif ($Web) { $Harness = 'web' } elseif ($Manual) { $Harness = 'manual' } else
   if (-not (Get-Setting 'askHarness') -and $def -in $harnesses) { $h = [Array]::IndexOf($harnesses, $def) }
   else { while ($true) {
   $h = Select-Menu 'Which harness?' @(
-    'Claude Code, Glimmer checks each command (no prompts for safe work; harmful commands are blocked)',
-    'Claude Code, --dangerously-skip-permissions (never asks; Glimmer check still blocks harmful commands)',
-    'Claude Code, asks you before commands (no Glimmer check)',
+    'Claude Code, Glimmer checks each command (no prompts for safe work, but slow: it re-reads the chat after each check)',
+    'Claude Code, --dangerously-skip-permissions (never asks; fixed rules still block some harmful commands)',
+    'Claude Code, asks you before commands',
     'Hermes Agent (Nous Research): Glimmer rates risky commands, asks you when unsure (installs the first time)',
     'Hermes Agent, --yolo (never asks before commands; Hermes still refuses its hard-blocked list)',
     'OpenCode: asks you before commands and file changes (installs the first time)',
     'OpenCode, never asks (OpenCode''s own default: runs commands and edits files freely)',
-    "Web chat (llama.cpp's own chat page, in your browser)",
+    "Web chat (Strata's own chat page, in your browser)",
     'Settings (defaults for the AI, the harness and the runner)') ([Math]::Max(0, [Array]::IndexOf($harnesses, $def)))
   if ($h -ne $harnesses.Count) { break }
   Edit-Settings
@@ -904,10 +908,178 @@ if ($Harness -like 'hermes*') { $HermesExe = Install-Hermes }
 if ($Harness -like 'opencode*') { $OpenCodeExe = Install-OpenCode }
 
 # --- Starting the server ------------------------------------------------------------------------------------------------
-function Start-Llama([string]$a) {
-  $app = (Load-Settings).app
-  $proc = Start-Process -FilePath (Join-Path $app 'llama-server.exe') -ArgumentList $a -WorkingDirectory $app -WindowStyle Hidden `
-            -RedirectStandardOutput $LogF -RedirectStandardError $ErrF -PassThru
+# Strata's server is started through this small Python file, which keeps tool calls in one piece
+function Write-ServeHelper {
+  $py = @'
+"""Starts Strata's server with help for tool calls. Written by muse-glimmer-run.ps1; changes here are overwritten.
+
+The small Muse Glimmer files often garble the first line of a tool call (<atem:invoke name..." instead of
+<atem:invoke name="Read">), and Strata has no grammar to stop that, so the call is lost. This wraps the engine's token
+stream: once the model has named a tool, the engine is stopped, the correct first line is put in, and the model goes on
+from there. Nothing in Strata's own files is changed.
+"""
+import random, re, runpy, sys, threading
+
+CONTROL = sys.argv[1]
+sys.argv = [CONTROL + "/strata.py"] + sys.argv[2:]
+sys.path.insert(0, CONTROL)
+sys.modules["_wmi"] = None                        # as strata.py does, before anything asks for the platform
+
+import serve.server as srv
+
+START, MSG, EOM = "<|start|>", "<|message|>", "<|eom|>"
+CHANNELS = ("self", "user", "commentary")         # thinking and answers; any other name is a tool
+NAMED = re.compile(r"(?:assistant)?\s*to=([\w.:-]+)")
+MAX_FIXES = 200
+tok = None
+count = {"openings": 0, "headers": 0, "parameters": 0}
+
+
+class Guide:
+    def __init__(self, prompt):
+        self.start, self.msg, self.eom = (tok.encode(x, parse_special=True)[-1] for x in (START, MSG, EOM))
+        self.held, self.text, self.state = [], "", "text"
+        last = max((i for i in range(len(prompt) - 1, max(-1, len(prompt) - 400), -1) if prompt[i] == self.start), default=-1)
+        if last >= 0:
+            tail = prompt[last + 1:]
+            if self.msg not in tail:
+                self.state, self.text = "head", self.decode(tail)
+            else:
+                i = tail.index(self.msg); m = NAMED.fullmatch(self.decode(tail[:i]).strip())
+                if m and m[1] not in CHANNELS and self.eom not in tail:
+                    self.state, self.text = "call", self.decode(tail[i + 1:])
+
+    @staticmethod
+    def decode(ids):
+        return b"".join(tok.token_bytes(t) for t in ids).decode("utf-8", "replace")
+
+    def opened(self, name):
+        self.state, self.text = "call", f'<atem:function_calls>\n<atem:invoke name="{name}">\n'
+        count["openings"] += 1
+        return tok.encode(self.text, parse_special=True)
+
+    def push(self, t):
+        """-> (tokens to pass on, tokens to put in instead of what comes next, or None)"""
+        if t == self.start:
+            self.state, self.text, held, self.held = "head", "", self.held, []
+            return held + [t], None
+        if self.state == "head":
+            if t == self.msg:
+                out, self.held = self.held + [t], []
+                m = NAMED.fullmatch(self.text.strip())
+                if m and m[1] not in CHANNELS:
+                    return out, self.opened(m[1])
+                self.state = "text"
+                return out, None
+            piece = self.decode([t]); m = NAMED.fullmatch(self.text.strip())
+            if m and not re.match(r"[\w.:-]", piece):              # the name is over, but no <|message|> came
+                out, self.held = self.held, []
+                count["headers"] += 1
+                if m[1] in CHANNELS:
+                    self.state = "text"
+                    return out, [self.msg]
+                return out, [self.msg] + self.opened(m[1])
+            self.held.append(t); self.text += piece
+            if len(self.held) > 48:
+                self.state, out, self.held = "text", self.held, []
+                return out, None
+            return [], None
+        if t == self.eom:
+            self.state = "text"
+        elif self.state == "call":
+            piece, x = self.decode([t]), self.text
+            if x.count("<atem:parameter name=") == x.count("</atem:parameter>"):     # not inside a value
+                fix = '="' if x.endswith("<atem:parameter name") and not piece.startswith("=") else \
+                    '<atem:parameter name="' if x.endswith('">\n') and piece.strip() and not piece.lstrip().startswith("<") else None
+                if fix:
+                    count["parameters"] += 1
+                    self.text += fix
+                    return [], tok.encode(fix, parse_special=True)
+            self.text += piece
+        return [t], None
+
+
+def generate(self, ids, max_new, sampling, cancel, embeddings=None, prefill_only=False):
+    if tok is None or prefill_only or not getattr(self, "muse_engine", False):
+        yield from plain(self, ids, max_new, sampling, cancel, embeddings, prefill_only)
+        return
+    sampling = dict(sampling or {})
+    seed = sampling.get("seed")
+    if not isinstance(seed, int) or seed <= 0:    # Strata always uses the same one, so a bad reply would come back on every retry
+        sampling["seed"] = random.randrange(1, 2 ** 31)
+    ids, out, passes, guide = list(ids), [], [], Guide(ids)
+    gen = None
+    try:
+        while True:
+            fix = None
+            gen = plain(self, ids + out, max_new - len(out), sampling, cancel, embeddings)
+            for t in gen:
+                if t is None:
+                    yield None
+                    continue
+                emit, fix = guide.push(t) if len(passes) < MAX_FIXES else ([t], None)
+                for e in emit:
+                    out.append(e)
+                    yield e
+                if fix:
+                    break
+            gen.close()
+            if not fix:
+                for e in guide.held:
+                    out.append(e)
+                    yield e
+                return
+            passes.append((dict(self.last), self.reused))
+            gen = None
+            for e in fix:
+                out.append(e)
+                yield e
+            if cancel.is_set() or len(out) >= max_new:
+                return
+    finally:
+        if gen is not None:
+            gen.close()                           # also reads the engine's DONE line
+        if passes:                                # one request to everyone else: add the parts up
+            first, last = passes[0][0], dict(self.last)
+            every = [p[0] for p in passes] + ([last] if gen is not None else [])
+            for k in ("prompt_ms", "decode_ms", "drafts_accepted", "drafts_offered", "prompt_read"):
+                if k in first:
+                    last[k] = sum(p.get(k, 0) for p in every)
+            last["generated"], last["prompt_tokens"] = len(out), first.get("prompt_tokens")
+            if "reused" in first:
+                last["reused"] = first["reused"]
+            self.last, self.reused = last, passes[0][1]
+
+
+try:                                              # a later Strata may look different inside: then serve without the help
+    service = next(c for c in vars(srv).values() if isinstance(c, type) and c.__module__ == srv.__name__ and "encode_prompt" in vars(c))
+    plain, service_init = srv.StrataEngine.generate, service.__init__
+
+    def init(self, *a, **k):
+        global tok
+        service_init(self, *a, **k)
+        tok = next((v for n, v in vars(self).items() if n in ("tok", "tokenizer") and hasattr(v, "token_bytes")), None)
+        print("[glimmer] tool-call help is", "on" if tok else "OFF: this Strata version is not supported", flush=True)
+
+    srv.StrataEngine.generate, service.__init__ = generate, init
+except (AttributeError, StopIteration) as e:
+    print("[glimmer] tool-call help is OFF: this Strata version is not supported:", repr(e), flush=True)
+runpy.run_path(sys.argv[0], run_name="__main__")
+'@
+  [IO.File]::WriteAllText($HelperF, $py, (New-Object Text.UTF8Encoding $false))
+}
+
+function Start-Strata([string]$json, [string]$hostIp) {
+  $app = (Load-Settings).app; $ctl = Join-Path $app 'control'
+  [IO.File]::WriteAllText($ConfigF, $json, (New-Object Text.UTF8Encoding $false))
+  Write-ServeHelper
+  # The server gets its key and its own data folder through variables, set only while it starts (a command line is visible to other programs)
+  $vars = @{ STRATA_API_KEY = $Key; STRATA_DATA_DIR = "$Root\strata-data"; STRATA_HOME = "$Root\strata-data"; PYTHONUTF8 = '1'; PYTHONNOUSERSITE = '1'; PYTHONHOME = $null; PYTHONPATH = $null }
+  $old = @{}; foreach ($n in $vars.Keys) { $old[$n] = [Environment]::GetEnvironmentVariable($n); [Environment]::SetEnvironmentVariable($n, $vars[$n]) }
+  try {
+    $proc = Start-Process -FilePath (Join-Path $ctl 'python\python.exe') -ArgumentList "`"$HelperF`" `"$ctl`" serve --profile `"$ConfigF`" --host $hostIp --port $Port" `
+              -WorkingDirectory $ctl -WindowStyle Hidden -RedirectStandardOutput $LogF -RedirectStandardError $ErrF -PassThru
+  } finally { foreach ($n in $old.Keys) { [Environment]::SetEnvironmentVariable($n, $old[$n]) } }
   @{ pid = $proc.Id; model = $Pack; args = $srv; app = $app } | ConvertTo-Json | Set-Content -Encoding utf8 $RunF   # $srv: what was asked for
   $t0 = Get-Date
   while ($true) {
@@ -915,14 +1087,14 @@ function Start-Llama([string]$a) {
     $secs = [int]((Get-Date) - $t0).TotalSeconds
     if ($proc.HasExited) {
       Write-Host ''
-      Say 'llama-server stopped while loading. Last lines of its log:' 'Red'
-      Get-Content $LogF, $ErrF -Tail 25 -ErrorAction SilentlyContinue | ForEach-Object { Say "  $_" }
+      Say 'Strata stopped while loading. Last lines of its log:' 'Red'
+      Get-Content $EngineLogF, $LogF, $ErrF -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { Say "  $_" }
       Remove-Item $RunF -Force -ErrorAction SilentlyContinue
-      Fail "Full logs: $LogF and $ErrF"
+      Fail "Full logs: $EngineLogF, $LogF and $ErrF"
     }
     if (Test-Server) { Write-Host ("`r  ready after {0}s            " -f $secs) -ForegroundColor Green; return }
     Write-Host ("`r  loading... {0}s" -f $secs) -NoNewline
-    if ($secs -gt 900) { Fail "The model did not finish loading in 15 minutes. Logs: $ErrF" }
+    if ($secs -gt 900) { Fail "The model did not finish loading in 15 minutes. Logs: $EngineLogF and $LogF" }
   }
 }
 
@@ -933,7 +1105,7 @@ function Test-Speed {   # reads about 2,000 tokens and writes 32; $false when th
     $t = (Invoke-RestMethod "http://127.0.0.1:$Port/v1/chat/completions" -Method Post -ContentType 'application/json' -Headers @{ Authorization = "Bearer $Key" } -Body $b -TimeoutSec 45).timings
   } catch { Say '  speed check: no answer in 45 seconds'; return $false }
   Say ("  speed: reads {0:N0} and writes {1:N0} tokens a second" -f $t.prompt_per_second, $t.predicted_per_second)
-  return (-not $plan.Full -or ($t.prompt_per_second -gt 250 -and $t.predicted_per_second -gt 12))
+  return (-not $plan.Fits -or ($t.prompt_per_second -gt 250 -and $t.predicted_per_second -gt 12))
 }
 
 # --- Pick a model from the LM Studio folder ---------------------------------------------------------------------------
@@ -954,45 +1126,53 @@ $Pack = $packs[$pick].FullName
 Save-Setting lastModel $Pack
 
 # Hermes refuses to run with less than 64K, and Claude Code's own instructions and tools take a large part of 32K
-$ctxChoices = @(32768, 65536, 131072, 262144 | Where-Object { $_ -ge 65536 -or $Harness -match '^(web|opencode)' })
+$ctxChoices = @(32768, 49152, 65536, 131072, 262144 | Where-Object { $_ -ge 65536 -or $Harness -match '^(web|opencode)' -or ($_ -eq 49152 -and $Harness -notlike 'hermes*') })
 $want = Get-Setting 'defContext'; if ($want -eq 'last') { $want = if ($s.lastContext) { $s.lastContext } else { 65536 } }
 $ctxDef = [Array]::IndexOf($ctxChoices, [int]$want); if ($ctxDef -lt 0) { $ctxDef = [Array]::IndexOf($ctxChoices, 65536) }
 $c = $ctxDef
 if (Get-Setting 'askContext') {
   $c = Select-Menu 'How much context?' @($ctxChoices | ForEach-Object {
     $_plan = Get-GpuPlan $Pack $_
-    '{0,-5} {1}' -f "$($_ / 1024)K", $(if ($_plan.Full) { 'fits on the GPU (fast)' } else { "slower: $([Math]::Max(0, 53 - $_plan.Layers)) of 53 layers go to the CPU" }) }) $ctxDef
+    '{0,-5} {1}' -f "$($_ / 1024)K", $(if (-not $_plan.Fits) { 'very slow: the model itself does not fit on this GPU' } elseif ($_plan.Layers -ge 12) { 'fits on the GPU (fast)' } else { "fast in short chats, slower in long ones ($(13 - $_plan.Layers) of 13 context layers in RAM)" }) }) $ctxDef
 }
 if ($c -lt 0) { Say 'Cancelled.'; exit 0 }
 $Ctx = $ctxChoices[$c]
 Save-Setting lastContext $Ctx
 
-# --- Start llama-server (or reuse it if it already runs with these settings) --------------------------------------------
+# --- Start Strata (or reuse it if it already runs with these settings) --------------------------------------------
 $s = Load-Settings
 $Key = Get-ApiKey
 $MaxOut = if (Get-Setting 'maxOutput') { [Math]::Min([int](Get-Setting 'maxOutput'), $Ctx) } else { [int]($Ctx / 4) }
 $plan = Get-GpuPlan $Pack $Ctx
-$srv = "-m `"$Pack`" -a $Alias --host $(if ($s.network) { '0.0.0.0' } else { '127.0.0.1' }) --port $Port --api-key-file `"$KeyFile`" --jinja -np 1 -fa on -c $Ctx -ctk $($plan.Kv) -ctv $($plan.Kv) --cache-ram 4096 $($plan.Args)"
-$think = Get-Setting 'thinking'
-if ($think -eq 'off') { $srv += ' --reasoning-budget 0' } elseif ($think) { $srv += " --reasoning-effort $think" }
-foreach ($m in @(@('temperature', '--temp'), @('topP', '--top-p'), @('topK', '--top-k'), @('minP', '--min-p'), @('repeatPenalty', '--repeat-penalty'))) {
-  $v = Get-Setting $m[0]; if ($null -ne $v) { $srv += " $($m[1]) $([Convert]::ToString($v, [Globalization.CultureInfo]::InvariantCulture))" }   # used by requests that don't set their own
+$engineArgs = @('--model', $Pack, '--ctx', "$Ctx", '--parallel', '1') + $plan.Args
+$cfg = [ordered]@{ exe = (Join-Path $s.app 'engine\strata-glimmer.exe'); args = @(); cwd = (Join-Path $s.app 'control'); lib_dirs = @((Join-Path $s.app 'engine'))
+  tokenizer = (Join-Path $Root "tokenizer\$([IO.Path]::GetFileNameWithoutExtension($Pack))"); arch = 'muse-glimmer'; family = 'glimmer'; model_name = $Alias; any_model = $true
+  log = $EngineLogF; port = $Port; drafting = 'off'; open_browser = $false; env = [ordered]@{}; sampling = [ordered]@{} }
+if (-not $plan.Auto) { $cfg.env.GLIMMER_KV_RESIDENT = "$($plan.Layers)" }
+if (Get-Setting 'thinking') { $cfg.reasoning_effort = Get-Setting 'thinking' }
+foreach ($m in @(@('temperature', 'temperature', 0.4), @('topP', 'top_p', 0.95), @('topK', 'top_k', 64), @('minP', 'min_p', $null))) {   # used by requests that don't set their own
+  $v = Get-Setting $m[0]; if ($null -eq $v) { $v = $m[2] }; if ($null -ne $v) { $cfg.sampling[$m[1]] = $v }
 }
 foreach ($x in @(@('drafter', $DrafterFile), @('vision', $VisionFile))) {
   if (-not (Get-Setting $x[0])) { continue }
   $f = Find-Extra $x[1]
   if (-not $f -and (Select-Menu "$($x[1].Name) is on in Settings but its file is missing ($([math]::Round($x[1].Bytes / 1e9, 1)) GB). Download it now?" @('Yes', 'No, go on without it')) -eq 0) { $f = @(Get-HfFile $x[1])[-1] }
   if (-not $f) { continue }
-  if ($x[0] -eq 'drafter') { $srv += " -md `"$f`" --spec-type draft-dflash2 --spec-draft-n-max 15" }
-  else { $srv += " --mmproj `"$f`" --no-mmproj-offload --image-max-tokens 1024" }   # images are read on the CPU, so the model keeps the GPU
+  if ($x[0] -eq 'drafter') { $engineArgs += @('--draft', $f); $cfg.glimmer_draft = $f }
+  else { $mode = if ((Get-GpuTotal) -ge 23500) { 'gpu' } else { 'cpu' }; $engineArgs += @('--mmproj', $f, '--vision-mode', $mode); $cfg.glimmer_mmproj = $f; $cfg.glimmer_vision_device = $mode }
 }
-if (Get-Setting 'idleMinutes') { $srv += " --sleep-idle-seconds $(60 * [int](Get-Setting 'idleMinutes'))" }
-if (Get-Setting 'serverArgs') { $srv += " $(Get-Setting 'serverArgs')" }
+if (Get-Setting 'idleMinutes') { $cfg.idle_unload_s = 60 * [int](Get-Setting 'idleMinutes') }
+if (Get-Setting 'serverArgs') { $engineArgs += Split-Options (Get-Setting 'serverArgs') }
+$cfg.args = $engineArgs
+$srvHost = if ($s.network) { '0.0.0.0' } else { '127.0.0.1' }
+$cfgJson = $cfg | ConvertTo-Json -Depth 5
+$srv = "$srvHost $cfgJson"   # what was asked for: a running server with the same is reused, however many context layers fitted then
+if ($null -eq (Get-Setting 'kvOnGpu')) { $srv = $srv -replace '("GLIMMER_KV_RESIDENT":\s*)"\d+"', '$1"auto"' }
 
 $running = if (Test-Path $RunF) { Get-Content $RunF -Raw | ConvertFrom-Json } else { $null }
 $reuse = $running -and $running.args -eq $srv -and $running.app -eq $s.app -and (Get-Process -Id $running.pid -ErrorAction SilentlyContinue) -and (Test-Server)
 
-if ($env:GLIMMER_TEST_ARGS_ONLY) { Say "TEST: llama-server $srv"; exit 0 }
+if ($env:GLIMMER_TEST_ARGS_ONLY) { Say "TEST: $srv"; exit 0 }
 if ($reuse) {
   Say ''; Say "Already serving $([IO.Path]::GetFileName($Pack)); using it." 'Green'
 } else {
@@ -1008,18 +1188,23 @@ if ($reuse) {
     if ($i -eq 0) { foreach ($o in $other) { try { & taskkill.exe /PID $o.Id /T /F 2>&1 | Out-Null } catch {} }; Start-Sleep 2 }
   }
   Say ''; Say "Loading $([IO.Path]::GetFileName($Pack)) with $($Ctx / 1024)K context..." 'Cyan'
-  if (-not $plan.Full) { Say "  $([Math]::Max(0, 53 - $plan.Layers)) of the 53 layers run on the CPU with these settings, so replies are slower." 'Yellow' }
-  Start-Llama $srv
+  if (-not $plan.Fits) { Say '  This model is too big for this GPU: part of it runs on the CPU and replies crawl. Pick a smaller file.' 'Yellow' }
+  if (-not (Test-Path (Join-Path $cfg.tokenizer 'tokenizer.json'))) {   # the model's word list, taken out of the model file once
+    New-Item -ItemType Directory -Force $cfg.tokenizer | Out-Null
+    & { $ErrorActionPreference = 'Continue'; & $cfg.exe --export-tokenizer $Pack $cfg.tokenizer 2>&1 } | Out-Null
+    if (-not (Test-Path (Join-Path $cfg.tokenizer 'tokenizer.json'))) { Fail "Strata can't read $Pack. Download it again with -Setup, or pick another model." }
+  }
+  Start-Strata $cfgJson $srvHost
   if (Get-Setting 'speedTest') {
     $ok = Test-Speed
-    if (-not $ok -and $plan.Layers -gt 4 -and $null -eq (Get-Setting 'gpuLayers')) {
-      $n = [Math]::Min(53, $plan.Layers) - 4
-      Say "  Too slow: other programs are probably using GPU memory. Trying again with $n of 53 layers on the GPU..." 'Yellow'
-      Stop-Server; Start-Sleep 2
-      Start-Llama ($srv -replace '-ngl \d+', "-ngl $n")
+    if (-not $ok -and -not $plan.Auto -and $plan.Layers -gt 0 -and $null -eq (Get-Setting 'kvOnGpu')) {
+      Say "  Too slow: other programs are probably using GPU memory. Trying again with the chat's memory in RAM..." 'Yellow'
+      Stop-Server; Start-Sleep 3
+      $cfg.env.GLIMMER_KV_RESIDENT = '0'
+      Start-Strata ($cfg | ConvertTo-Json -Depth 5) $srvHost
       $ok = Test-Speed
     }
-    if (-not $ok) { Say '  Still slow. Close games and other AI programs, or choose less context.' 'Yellow' }
+    if (-not $ok) { Say '  Still slow. Close games, browsers with video and other AI programs, then start this again.' 'Yellow' }
   }
 }
 
@@ -1028,8 +1213,8 @@ if ($Harness -eq 'web') {
   $url = "http://127.0.0.1:$Port/"
   try { Set-Clipboard -Value $Key; $copied = $true } catch { $copied = $false }
   Say ''; Say "Opening the chat page: $url" 'Cyan'
-  if ($copied) { Say '  The API key is on your clipboard: click "Enter API Key" on the page and paste it (Ctrl+V).' 'Yellow' }
-  else         { Say "  When the page asks for the API key, paste the one in $KeyFile." 'Yellow' }
+  if ($copied) { Say '  The API key is on your clipboard: on the page open About > Settings and paste it (Ctrl+V) as the key.' 'Yellow' }
+  else         { Say "  On the page open About > Settings and enter the key from $KeyFile." 'Yellow' }
   if ($env:GLIMMER_DRY_RUN) { Say "DRY RUN: would open $url on $Pack (ctx $Ctx)" } else { Start-Process $url }
   # Wait for one deliberate key, so a stray Enter (or a key pasted here instead of into the page) can't stop the server
   Say ''
@@ -1107,7 +1292,7 @@ $env:GLIMMER_PORT = [string]$Port   # for the Glimmer check
 $ClaudeArgs = @(Split-Options (Get-Setting 'claudeArgs')) + $ClaudeArgs
 # Claude Code asks for a thinking level itself (high), so the setting has to go through it
 $think = Get-Setting 'thinking'
-if ($think -in 'none', 'off') { $env:MAX_THINKING_TOKENS = '0'; $env:CLAUDE_CODE_EFFORT_LEVEL = 'unset' } elseif ($think) { $env:CLAUDE_CODE_EFFORT_LEVEL = $think }
+if ($think) { $env:CLAUDE_CODE_EFFORT_LEVEL = $think }
 $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
 $env:API_TIMEOUT_MS = '900000'
 
@@ -1117,14 +1302,14 @@ New-Item -ItemType Directory -Force $WorkDir | Out-Null
 Set-Location $WorkDir
 Say ''; Say "Starting Claude Code in $WorkDir on $([IO.Path]::GetFileNameWithoutExtension($Pack))..." 'Cyan'
 if ($Harness -eq 'guard') {
-  Write-Guard; $env:GLIMMER_WORKDIR = $WorkDir
+  Write-Guard; $env:GLIMMER_WORKDIR = $WorkDir; $env:GLIMMER_CHECK = 'model'
   Say "Glimmer checks every command and every file change outside this folder. Its decisions are logged in $GuardLog" 'Green'
   Say ''
   & claude --settings $GuardSettingsF @ClaudeArgs
 } elseif ($Harness -eq 'skip') {
-  Write-Guard; $env:GLIMMER_WORKDIR = $WorkDir
+  Write-Guard; $env:GLIMMER_WORKDIR = $WorkDir; $env:GLIMMER_CHECK = Get-Setting 'skipCheck'
   Say 'Permission prompts are OFF (--dangerously-skip-permissions): Claude Code runs everything without asking.' 'Yellow'
-  Say "Glimmer still checks commands and blocks the ones it judges harmful. Log: $GuardLog" 'Yellow'
+  Say "$(if ($env:GLIMMER_CHECK -eq 'model') { 'Glimmer still checks commands and blocks the ones it judges harmful' } else { 'Only a short list of fixed rules still blocks commands' }). Log: $GuardLog" 'Yellow'
   Say ''
   & claude --dangerously-skip-permissions --settings $GuardSettingsF @ClaudeArgs
 } else {
