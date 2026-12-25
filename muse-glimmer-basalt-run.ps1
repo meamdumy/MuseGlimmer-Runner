@@ -6,7 +6,7 @@
 #
 # You need: an NVIDIA RTX 50-series card with 8 GB or more, 32 GB of RAM and about 14 GB of free disk.
 # Setup installs everything else: a Basalt build that can keep part of the model in RAM (needed on 8 GB cards; the change is
-# in basalt-8gb.patch), Python and NVIDIA's CUDA 13 libraries if they are missing, Claude Code and the model.
+# in engine\basalt-8gb.patch), Python and NVIDIA's CUDA 13 libraries if they are missing, Claude Code and the model.
 #
 # First run, from the folder you saved this file in (right-click the folder background > Open in Terminal):
 #   Unblock-File .\muse-glimmer-basalt-run.ps1
@@ -64,9 +64,9 @@ $Catalog = @(
 )
 
 # Basalt itself refuses this model on 8 GB cards. This build of its source has one change: the layers that do not fit on the
-# card stay in RAM and are copied over when needed (see basalt-8gb.patch).
+# card stay in RAM and are copied over when needed (see engine\basalt-8gb.patch in the repository).
 $EngineTag = 'basalt-8gb-1'
-$EngineUrl = "https://github.com/meamdumy/MuseGlimmer-Runner/releases/download/$EngineTag/$EngineTag-windows-x64.zip"
+$EngineUrl = "https://github.com/meamdumy/MuseGlimmer-Runner/raw/main/engine/$EngineTag-windows-x64.zip"
 $EngineSha = '7b47497c75e38c89fac4b4391430a2f3b2f9522a8de10ff17e2bdcbb1dfffad9'
 
 # --- Small helpers ---------------------------------------------------------------------------------------------------

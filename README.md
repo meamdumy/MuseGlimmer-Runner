@@ -138,8 +138,7 @@ memory to spare.
 
 Basalt itself refuses this model on 8 GB cards. `muse-glimmer-basalt-run.ps1` installs a build of Basalt with one change:
 the layers that don't fit on the card stay in RAM and are copied over when they are needed. The change is in
-[basalt-8gb.patch](basalt-8gb.patch), made for Basalt commit `c7537a6`, and the build is under
-[Releases](https://github.com/meamdumy/MuseGlimmer-Runner/releases). It is unofficial, so please don't report its problems
+[engine/basalt-8gb.patch](engine/basalt-8gb.patch), made for Basalt commit `c7537a6`, and the build is in the same folder. It is unofficial, so please don't report its problems
 to the Basalt project.
 
 ```powershell
