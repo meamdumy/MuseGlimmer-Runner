@@ -12,7 +12,7 @@ There are two versions of the script. They have the same menu, settings and web 
 | Engine | [Strata](https://github.com/Niko1221/Strata) | [Basalt](https://github.com/jesdga95/basalt), changed to fit 8 GB cards |
 | GPU | RTX 20 series or newer, 8 GB | RTX 50 series only, 8 GB |
 | Model file | 7.46 GB | 11.74 GB (less compressed) |
-| Speed at 64K, text / HTML | **41.6 / 41.6** tokens/s | 7.5 / 15.3 tokens/s |
+| Speed at 64K, text / HTML | **about 41 / 41** tokens/s | about 6 / 15 tokens/s |
 | Images | read on the CPU, extra download | read on the GPU, already in the model file |
 
 **Use the Strata version unless you have a reason not to.** The rest of this page is about that one, up to
@@ -150,11 +150,11 @@ two shortcuts, **Muse Glimmer Basalt** and **Muse Glimmer Basalt Settings**. The
 guesses per step, model layers in RAM, GPU memory to leave free, chat memory format and place, RAM for parked chats,
 unload when idle and extra options.
 
-Measured on an RTX 5060 Ti 8 GB, PCIe 3.0, 64K context, two answers each of about 1,000 tokens:
+Measured on an RTX 5060 Ti 8 GB, PCIe 3.0, 64K context, averages of several answers of about 1,000 tokens:
 
 | Model file | Text | HTML |
 |---|---|---|
-| 11.74 GB, 2 bits | 7.55 tokens/s (9.94 and 5.91) | 15.3 tokens/s |
+| 11.74 GB, 2 bits | about 6.3 tokens/s (5.7 to 9.9, depending on the story) | 15 tokens/s |
 | 13.12 GB, 3 bits | 4.75 | 11.4 |
 
 Nearly all of that time is spent copying layers over PCIe, so a faster slot should help. Text is slower than HTML because
